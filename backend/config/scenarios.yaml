@@ -80,7 +80,7 @@ scenarios:
     category: "infrastructure"
     description: "Structured multi-level vehicle parking facility with EV charging stations to relieve street congestion."
     default_area_sqm: 1500.0
-    ref_area_sqm: 1000.0
+    ref_area_sqm: 1500.0
     cost_per_sqm: 15000.0
     operating_ratio: 0.08
     base_visitors: 300

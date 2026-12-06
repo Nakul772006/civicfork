@@ -6,13 +6,13 @@
 import axios from 'axios';
 
 const getBaseUrl = () => {
+  let raw = '';
   if (typeof process !== 'undefined' && process.env?.VITE_API_URL) {
-    return process.env.VITE_API_URL;
+    raw = process.env.VITE_API_URL;
+  } else if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) {
+    raw = import.meta.env.VITE_API_URL;
   }
-  if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) {
-    return import.meta.env.VITE_API_URL;
-  }
-  return '';
+  return String(raw).trim().replace(/\/+$/, '');
 };
 
 const api = axios.create({
@@ -20,7 +20,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 30000,
+  timeout: 60000,
 });
 
 // Response interceptor to unwrap { success, data, error }

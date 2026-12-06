@@ -395,3 +395,34 @@ def test_dependency_injection():
 
     inst3 = get_impact_simulator(force_reload=True)
     assert inst3 is not None
+
+
+def test_recommendations_diversify_across_urban_contexts():
+    """Verify distinct urban contexts and infrastructure gaps yield diverse #1 recommendations."""
+    from app.services.ranking_engine import RankingEngine
+
+    ctx_analyzer = get_context_analyzer()
+    gap_analyzer = get_gap_analyzer()
+    scen_generator = get_scenario_generator()
+    simulator = get_impact_simulator(force_reload=True)
+    ranker = RankingEngine()
+
+    probe_locations = [
+        PlotLocation(lat=12.2958, lng=76.6394, radius_m=2000, area_sqm=2000.0, label="Saraswathipuram"),
+        PlotLocation(lat=12.3051, lng=76.6551, radius_m=2000, area_sqm=2000.0, label="Palace Central"),
+        PlotLocation(lat=12.3320, lng=76.6150, radius_m=2000, area_sqm=2000.0, label="Vijayanagar"),
+        PlotLocation(lat=12.2850, lng=76.6350, radius_m=2000, area_sqm=2000.0, label="Kuvempunagar"),
+        PlotLocation(lat=12.3320, lng=76.6580, radius_m=2000, area_sqm=2000.0, label="Bannimantap"),
+        PlotLocation(lat=12.2900, lng=76.5950, radius_m=2000, area_sqm=2000.0, label="Bogadi West"),
+    ]
+
+    top_winners = set()
+    for plot in probe_locations:
+        ctx = ctx_analyzer.analyze(plot)
+        gaps = gap_analyzer.analyze(plot, ctx)
+        scenarios = scen_generator.generate(plot, ctx, gaps)
+        matrix = simulator.simulate_all(scenarios, ctx, gaps)
+        ranked = ranker.rank(matrix, scenarios=scenarios)
+        top_winners.add(ranked[0].scenario_id)
+
+    assert len(top_winners) >= 4, f"Expected diverse winners across Mysuru contexts, got {top_winners}"

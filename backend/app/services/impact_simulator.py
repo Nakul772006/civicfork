@@ -330,8 +330,13 @@ class ImpactSimulator:
         else:
             major_road_bonus = 0.0
 
-        # Existing congestion penalty: -(commercial_pct / 100) * weight
-        congestion_penalty = (summary.commercial_pct / 100.0) * mods.congestion_penalty_weight
+        # Existing congestion effect: commercial corridors suffer congestion penalty for
+        # trip-generating uses, whereas mobility relief assets (parking, public_transport)
+        # receive a congestion-relief offset capped at 12.0 points.
+        if sid in ("parking", "public_transport"):
+            congestion_penalty = -min((summary.commercial_pct / 100.0) * mods.congestion_penalty_weight, 12.0)
+        else:
+            congestion_penalty = (summary.commercial_pct / 100.0) * mods.congestion_penalty_weight
 
         # Visitor load penalty: -trip_load * weight
         visitor_load_penalty = trip_load * mods.visitor_load_penalty_weight
@@ -339,9 +344,14 @@ class ImpactSimulator:
         raw_result = base_score + road_cap_bonus + major_road_bonus - congestion_penalty - visitor_load_penalty
         normalised_result = clamp_score(raw_result)
 
+        congestion_term = (
+            f"+ Congestion Relief (+{-congestion_penalty:.1f})"
+            if congestion_penalty < 0
+            else f"- Congestion Penalty (-{congestion_penalty:.1f})"
+        )
         formula_desc = (
             f"Base ({base_score:.1f}) + Road Capacity Bonus (+{road_cap_bonus:.1f}) "
-            f"+ Major Road Bonus (+{major_road_bonus:.1f}) - Congestion Penalty (-{congestion_penalty:.1f}) "
+            f"+ Major Road Bonus (+{major_road_bonus:.1f}) {congestion_term} "
             f"- Visitor Load Penalty (-{visitor_load_penalty:.1f})"
         )
 
@@ -470,8 +480,11 @@ class ImpactSimulator:
         else:
             green_deficit_bonus = 0.0
 
-        # Industrial adjacency penalty: -5 if industrial > 20%
-        if summary.industrial_pct > mods.industrial_adjacency_threshold_pct:
+        # Industrial adjacency penalty applies to green/sensitive civic uses, not commercial/mobility hubs
+        if (
+            summary.industrial_pct > mods.industrial_adjacency_threshold_pct
+            and sid not in ("commercial", "parking", "public_transport")
+        ):
             industrial_penalty = mods.industrial_adjacency_penalty
         else:
             industrial_penalty = 0.0
@@ -550,9 +563,11 @@ class ImpactSimulator:
         pop_dens = min(summary.population_density_estimate / target_pop, 1.0) * mods.population_density_weight
 
         # Remoteness penalty: -10 if transit > 2000m and road_density < 0.5 * ref
+        # Public transport creates transit access in underserved corridors rather than suffering from remoteness
         remote_thresh_road = mods.remoteness_road_density_factor * ref_road_density
         if (
-            summary.nearest_transit_m > mods.remoteness_transit_threshold_m
+            sid != "public_transport"
+            and summary.nearest_transit_m > mods.remoteness_transit_threshold_m
             and summary.road_density_m_per_sqkm < remote_thresh_road
         ):
             remoteness_penalty = mods.remoteness_penalty
@@ -614,8 +629,10 @@ class ImpactSimulator:
 
         gaps_by_cat = {g.category: g.gap_severity for g in gaps}
 
-        # Sum of G_c across all assessed categories
+        # Sum of G_c across all assessed categories; cap normalisation denominator at 1.0
+        # so multi-category urban deficits do not dilute a scenario's primary gap resolution
         max_possible = sum(gaps_by_cat.values())
+        effective_norm = min(max_possible, 1.0)
 
         if max_possible <= 0.0 or not gaps:
             # Neutral baseline score of 50 if no gaps are identified in context
@@ -627,12 +644,12 @@ class ImpactSimulator:
                 severity * relevance_matrix.get(cat, 0.0)
                 for cat, severity in gaps_by_cat.items()
             )
-            raw_result = (weighted_fill / max_possible) * 100.0
+            raw_result = (weighted_fill / effective_norm) * 100.0
 
         normalised_result = clamp_score(raw_result)
 
         formula_desc = (
-            f"Weighted Gap Fill ({weighted_fill:.2f}) / Max Possible Gaps ({max_possible:.2f}) * 100"
+            f"Weighted Gap Fill ({weighted_fill:.2f}) / Effective Gap Norm ({effective_norm:.2f}) * 100"
             if max_possible > 0.0
             else "Neutral baseline score (50.0) because no infrastructure gaps were identified"
         )
